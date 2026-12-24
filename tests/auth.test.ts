@@ -55,10 +55,16 @@ describe('Auth route contract with real SSR SDK and mocked provider transport',(
     const response=await request('signup',{email:user.email,username:'new_user',displayName:'',ageRange:'20+',parentalConsent:false,password:'abcdefgh',repeatPassword:'abcdefgh',terms:true,privacy:true});
     expect(response.status).toBe(409);expect((await response.json()).error.message).toBe('Username-ul e deja folosit. Alege altul.');
   });
-  it('maps an existing email to actionable signup guidance instead of generic validation',async()=>{
-    vi.mocked(fetch).mockImplementation(async input=>String(input).includes('/rpc/')?Response.json(true):Response.json({error_code:'user_already_exists',msg:'User already registered'},{status:422}));
+  it('recovers an existing unconfirmed signup by resending verification',async()=>{
+    vi.mocked(fetch).mockImplementation(async input=>String(input).includes('/rpc/')?Response.json(true):String(input).endsWith('/signup')?Response.json({error_code:'user_already_exists',msg:'User already registered'},{status:422}):Response.json({}));
     const response=await request('signup',{email:user.email,username:'new_user',displayName:'',ageRange:'20+',parentalConsent:false,password:'abcdefgh',repeatPassword:'abcdefgh',terms:true,privacy:true});
-    expect(response.status).toBe(409);expect((await response.json()).error).toMatchObject({code:'SIGNUP_ACCOUNT_UNAVAILABLE',message:'Nu am putut crea contul cu această adresă. Încearcă să te conectezi sau să resetezi parola.'});
+    expect(response.status).toBe(200);expect(await response.json()).toEqual({state:'check_email_or_login'});
+    expect(requests.some(value=>value.url.includes('/resend'))).toBe(true);
+  });
+  it('keeps existing confirmed signup recoverable when Auth declines resend',async()=>{
+    vi.mocked(fetch).mockImplementation(async input=>String(input).includes('/rpc/')?Response.json(true):String(input).endsWith('/signup')?Response.json({error_code:'user_already_exists',msg:'User already registered'},{status:422}):Response.json({error_code:'email_not_confirmed',msg:'Already confirmed'},{status:422}));
+    const response=await request('signup',{email:user.email,username:'new_user',displayName:'',ageRange:'20+',parentalConsent:false,password:'abcdefgh',repeatPassword:'abcdefgh',terms:true,privacy:true});
+    expect(response.status).toBe(200);expect(await response.json()).toEqual({state:'check_email_or_login'});
   });
   it.each([{code:'email_address_invalid',expected:'INVALID_EMAIL'},{code:'weak_password',expected:'WEAK_PASSWORD'},{code:'signup_disabled',expected:'SIGNUP_DISABLED'}])('maps Auth signup error $code to $expected',async({code,expected})=>{
     vi.mocked(fetch).mockImplementation(async input=>String(input).includes('/rpc/')?Response.json(true):Response.json({error_code:code,msg:'Provider validation failure'},{status:422}));

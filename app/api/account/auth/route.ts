@@ -50,19 +50,7 @@ export async function POST(request:Request) {
       if(error) {
         diagnostic(error);
         if(error.code==='23505')throw new AccountError('USERNAME_TAKEN',409);
-        if(['user_already_exists','email_exists'].includes(error.code ?? '')) {
-          // A previous attempt may already have created the account but the
-          // confirmation email was missed. Re-send it when possible and send
-          // the user to the same neutral verification screen either way.
-          stage='signup-existing-resend';
-          const {error:resendError}=await client.auth.resend({type:'signup',email:v.email,options:{emailRedirectTo:callback()}});
-          if(resendError) {
-            diagnostic(resendError);
-            const resendFailure=providerError(resendError);
-            if(resendFailure.code==='RATE_LIMITED')throw resendFailure;
-          }
-          return NextResponse.json({state:'check_email_or_login'},{headers:{'Cache-Control':'no-store'}});
-        }
+        if(['user_already_exists','email_exists'].includes(error.code ?? ''))throw new AccountError('ACCOUNT_EXISTS',409);
         const failure=providerError(error);
         if(failure.code!=='RATE_LIMITED'){
           const available=await client.rpc('username_available',{candidate:v.username}).abortSignal(AbortSignal.timeout(5000));
@@ -71,7 +59,8 @@ export async function POST(request:Request) {
         throw failure;
       }
       stage='response';
-      return NextResponse.json({state:data.session?'authenticated':'check_email_or_login'},{headers:{'Cache-Control':'no-store'}});
+      if(!data.session)throw new AccountError('SIGNUP_SESSION_MISSING',503);
+      return NextResponse.json({state:'authenticated'},{headers:{'Cache-Control':'no-store'}});
     }
     if(action.action==='login') {
       stage='supabase-login';

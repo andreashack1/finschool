@@ -9,7 +9,7 @@ export const errorCopy = {
   WEAK_PASSWORD: 'Parola nu îndeplinește cerințele de securitate. Alege una mai puternică.',
   SIGNUP_DISABLED: 'Crearea conturilor este momentan dezactivată. Încearcă din nou mai târziu.',
   ACCOUNT_EXISTS: 'Există deja un cont cu această adresă. Conectează-te sau resetează parola.',
-  SIGNUP_SESSION_MISSING: 'Contul a fost creat, dar nu am reușit să te conectăm automat. Încearcă să te conectezi.'
+  SIGNUP_SESSION_MISSING: 'Contul a fost creat, dar nu am reușit să te conectăm automat. Încearcă să te conectezi.',
   LEGAL_CONSENT_REQUIRED: 'Trebuie să accepți Termenii și Politica de confidențialitate pentru a crea contul.',
   PARENT_ACKNOWLEDGEMENT_REQUIRED: 'Pentru intervalul 14–15 ani trebuie să confirmi că un părinte sau tutore știe că îți creezi cont.',
   INVALID_CREDENTIALS: 'Email sau parolă incorectă.',

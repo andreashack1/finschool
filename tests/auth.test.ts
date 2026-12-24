@@ -55,6 +55,16 @@ describe('Auth route contract with real SSR SDK and mocked provider transport',(
     const response=await request('signup',{email:user.email,username:'new_user',displayName:'',ageRange:'20+',parentalConsent:false,password:'abcdefgh',repeatPassword:'abcdefgh',terms:true,privacy:true});
     expect(response.status).toBe(409);expect((await response.json()).error.message).toBe('Username-ul e deja folosit. Alege altul.');
   });
+  it('maps an existing email to actionable signup guidance instead of generic validation',async()=>{
+    vi.mocked(fetch).mockImplementation(async input=>String(input).includes('/rpc/')?Response.json(true):Response.json({error_code:'user_already_exists',msg:'User already registered'},{status:422}));
+    const response=await request('signup',{email:user.email,username:'new_user',displayName:'',ageRange:'20+',parentalConsent:false,password:'abcdefgh',repeatPassword:'abcdefgh',terms:true,privacy:true});
+    expect(response.status).toBe(409);expect((await response.json()).error).toMatchObject({code:'SIGNUP_ACCOUNT_UNAVAILABLE',message:'Nu am putut crea contul cu această adresă. Încearcă să te conectezi sau să resetezi parola.'});
+  });
+  it.each([{code:'email_address_invalid',expected:'INVALID_EMAIL'},{code:'weak_password',expected:'WEAK_PASSWORD'},{code:'signup_disabled',expected:'SIGNUP_DISABLED'}])('maps Auth signup error $code to $expected',async({code,expected})=>{
+    vi.mocked(fetch).mockImplementation(async input=>String(input).includes('/rpc/')?Response.json(true):Response.json({error_code:code,msg:'Provider validation failure'},{status:422}));
+    const response=await request('signup',{email:user.email,username:'new_user',displayName:'',ageRange:'20+',parentalConsent:false,password:'abcdefgh',repeatPassword:'abcdefgh',terms:true,privacy:true});
+    expect((await response.json()).error.code).toBe(expected);
+  });
   it('signup sends only credentials to Auth and validated profile/consent metadata',async()=>{const response=await request('signup',{email:user.email,username:'new_user',displayName:'Ștefania',ageRange:'14-15',parentalConsent:true,password:'abcdefgh',repeatPassword:'abcdefgh',terms:true,privacy:true});expect(response.status).toBe(200);const body=requests.find(r=>r.url.includes('/signup'))?.body as Record<string,unknown>;const data=body.data as Record<string,unknown>;expect(data.username).toBe('new_user');expect(data.parental_consent).toBe(true);expect(data).not.toHaveProperty('password');expect(data).not.toHaveProperty('xp');expect(data).not.toHaveProperty('repeatPassword');});
   it('under 14 never reaches Supabase Auth',async()=>{const response=await request('signup',{email:user.email,username:'new_user',displayName:'',ageRange:'Sub 14',parentalConsent:false,password:'abcdefgh',repeatPassword:'abcdefgh',terms:true,privacy:true});expect(response.status).toBe(400);expect(requests).toHaveLength(0);});
   it('reset known/unknown email returns exactly the same response',async()=>{const known=await request('reset',{email:user.email});const unknown=await request('reset',{email:'unknown@example.test'});expect(await known.json()).toEqual(await unknown.json());expect(requests.every(r=>!r.url.includes('/admin'))).toBe(true);});

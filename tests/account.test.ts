@@ -9,6 +9,7 @@ import { accountSnapshotToProgressState,accountProgressSummary } from '../src/li
 import { enqueue,readQueue,clearAccountStorage,cacheKey,writeAccountCache,readAccountCache } from '../src/lib/account/storage';
 import { startTrial,saveTrial,readTrial,clearTrial,previewTrial } from '../src/lib/account/onboarding';
 import { publicSupabaseConfig } from '../src/lib/supabase/env';
+import { accountConfig } from '../src/content/account-config';
 const userId='11111111-1111-4111-8111-111111111111',otherId='22222222-2222-4222-8222-222222222222';
 const now=new Date('2026-10-05T12:00:00Z'),created='2026-10-01T12:00:00Z';
 const lesson=getFirstCurriculumLesson()!;
@@ -19,6 +20,7 @@ function storage() {const values=new Map<string,string>();vi.stubGlobal('localSt
 describe('Account validation',()=>{
   it.each(['abc','fabian_17','money123'])('valid username %s',value=>expect(UsernameSchema.safeParse(value).success).toBe(true));
   it.each(['Abc','a','a-b','with spaces','băni','admin','finly','support'])('reject username %s',value=>expect(UsernameSchema.safeParse(value).success).toBe(false));
+  it('only exposes age ranges accepted by the signup schema and database',()=>{expect(accountConfig.ageOptions).toEqual(['14-15','16-17','18-19','20+']);for(const ageRange of accountConfig.ageOptions)expect(SignupSchema.safeParse({...signup,ageRange,parentalConsent:ageRange==='14-15'}).success).toBe(true);});
   it('normalizes username and accepts unicode display names',()=>{expect(normalizeUsername(' FABIAN_17 ')).toBe('fabian_17');expect(DisplayNameSchema.parse('  Ștefania  ')).toBe('Ștefania');expect(DisplayNameSchema.safeParse('a'.repeat(41)).success).toBe(false);});
   const signup={email:' TEST@EXAMPLE.COM ',username:'test123',displayName:'',ageRange:'16-17',password:'abcdefgh',repeatPassword:'abcdefgh',terms:true,privacy:true,parentalConsent:false};
   it('normalizes email; never accepts under 14',()=>{expect(SignupSchema.parse(signup).email).toBe('test@example.com');expect(SignupSchema.safeParse({...signup,ageRange:'Sub 14'}).success).toBe(false);});

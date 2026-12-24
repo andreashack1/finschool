@@ -35,5 +35,5 @@ export async function GET(request:Request) {
     if(error || !data.user || !data.session)throw new Error('invalid');
     if(recovery) (await cookies()).set('finly-recovery',recoveryProof(data.user.id),{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',path:'/',maxAge:900});
     const response=NextResponse.redirect(new URL(recovery?'/actualizeaza-parola':next,origin));response.headers.set('Cache-Control','no-store');return response;
-  } catch { console.error('[auth/callback]',{stage:'handoff',code:'CALLBACK_FAILED'});const response=NextResponse.redirect(new URL(recoveryRequested?'/actualizeaza-parola?invalid=1':'/verifica-email?invalid=1',origin));response.headers.set('Cache-Control','no-store');return response; }
+  } catch { console.error('[auth/callback]',{stage:'handoff',code:'CALLBACK_FAILED'});const response=NextResponse.redirect(new URL(recoveryRequested?'/actualizeaza-parola?invalid=1':'/autentificare?authError=1',origin));response.headers.set('Cache-Control','no-store');return response; }
 }

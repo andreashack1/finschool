@@ -55,16 +55,16 @@ describe('Auth route contract with real SSR SDK and mocked provider transport',(
     const response=await request('signup',{email:user.email,username:'new_user',displayName:'',ageRange:'20+',parentalConsent:false,password:'abcdefgh',repeatPassword:'abcdefgh',terms:true,privacy:true});
     expect(response.status).toBe(409);expect((await response.json()).error.message).toBe('Username-ul e deja folosit. Alege altul.');
   });
-  it('recovers an existing unconfirmed signup by resending verification',async()=>{
+  it('rejects duplicate signup with a clear login recovery path',async()=>{
     vi.mocked(fetch).mockImplementation(async input=>String(input).includes('/rpc/')?Response.json(true):String(input).endsWith('/signup')?Response.json({error_code:'user_already_exists',msg:'User already registered'},{status:422}):Response.json({}));
     const response=await request('signup',{email:user.email,username:'new_user',displayName:'',ageRange:'20+',parentalConsent:false,password:'abcdefgh',repeatPassword:'abcdefgh',terms:true,privacy:true});
-    expect(response.status).toBe(200);expect(await response.json()).toEqual({state:'check_email_or_login'});
-    expect(requests.some(value=>value.url.includes('/resend'))).toBe(true);
+    expect(response.status).toBe(409);expect((await response.json()).error.code).toBe('ACCOUNT_EXISTS');
+    expect(requests.some(value=>value.url.includes('/resend'))).toBe(false);
   });
-  it('keeps existing confirmed signup recoverable when Auth declines resend',async()=>{
+  it('does not attempt email verification for an existing confirmed account',async()=>{
     vi.mocked(fetch).mockImplementation(async input=>String(input).includes('/rpc/')?Response.json(true):String(input).endsWith('/signup')?Response.json({error_code:'user_already_exists',msg:'User already registered'},{status:422}):Response.json({error_code:'email_not_confirmed',msg:'Already confirmed'},{status:422}));
     const response=await request('signup',{email:user.email,username:'new_user',displayName:'',ageRange:'20+',parentalConsent:false,password:'abcdefgh',repeatPassword:'abcdefgh',terms:true,privacy:true});
-    expect(response.status).toBe(200);expect(await response.json()).toEqual({state:'check_email_or_login'});
+    expect(response.status).toBe(409);expect((await response.json()).error.code).toBe('ACCOUNT_EXISTS');
   });
   it.each([{code:'email_address_invalid',expected:'INVALID_EMAIL'},{code:'weak_password',expected:'WEAK_PASSWORD'},{code:'signup_disabled',expected:'SIGNUP_DISABLED'}])('maps Auth signup error $code to $expected',async({code,expected})=>{
     vi.mocked(fetch).mockImplementation(async input=>String(input).includes('/rpc/')?Response.json(true):Response.json({error_code:code,msg:'Provider validation failure'},{status:422}));
@@ -93,10 +93,10 @@ describe('Auth route contract with real SSR SDK and mocked provider transport',(
   it('password-recovery PKCE callback sets a signed server-only proof',async()=>{await request('reset',{email:user.email});const response=await callback(new Request('https://finly.test/auth/callback?code=unit-recovery&next=/actualizeaza-parola'));expect(new URL(response.headers.get('location')!).pathname).toBe('/actualizeaza-parola');expect(validRecoveryProof(jar.get('finly-recovery'),id)).toBe(true);});
   it('verification token callback validates OTP and rejects external next',async()=>{const response=await callback(new Request('https://finly.test/auth/callback?token_hash=unit-token&type=email&next=//evil.test'));expect(new URL(response.headers.get('location')!).pathname).toBe('/salveaza-progresul');expect(jar.has('finly-recovery')).toBe(false);});
   it('missing configuration has a controlled response',async()=>{vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL','');const response=await request('login',{email:user.email,password:'abcdefgh'});expect(response.status).toBe(503);expect((await response.json()).error.code).toBe('CONFIGURATION_ERROR');});
-  it('signup without immediate session directs the UI to email confirmation',async()=>{
+  it('signup without immediate session returns a clear configuration error instead of verification UI',async()=>{
     vi.mocked(fetch).mockImplementation(async input=>String(input).includes('/rpc/')?Response.json(true):Response.json({user}));
     const response=await request('signup',{email:user.email,username:'new_user',displayName:'',ageRange:'20+',parentalConsent:false,password:'abcdefgh',repeatPassword:'abcdefgh',terms:true,privacy:true});
-    expect(await response.json()).toEqual({state:'check_email_or_login'});
+    expect(response.status).toBe(503);expect((await response.json()).error.code).toBe('SIGNUP_SESSION_MISSING');
   });
   it('invalid login returns safe error and never persists credentials',async()=>{
     vi.mocked(fetch).mockResolvedValue(Response.json({msg:'Invalid login credentials'},{status:400}));
@@ -149,7 +149,7 @@ describe('Auth route contract with real SSR SDK and mocked provider transport',(
     for(const value of [user,{...user,id:'obfuscated',identities:[]}]){
       requests=[];vi.mocked(fetch).mockImplementation(async(input,init)=>{requests.push({url:String(input),body:init?.body?JSON.parse(String(init.body)):null});return String(input).includes('/rpc/')?Response.json(true):Response.json({user:value});});
       const response=await request('signup',{email:user.email,username:'new_user',ageRange:'20+',password:'abcdefgh',repeatPassword:'abcdefgh',terms:true,privacy:true});
-      expect(await response.json()).toEqual({state:'check_email_or_login'});
+      expect(response.status).toBe(503);expect((await response.json()).error.code).toBe('SIGNUP_SESSION_MISSING');
       expect(requests.filter(r=>r.url.includes('/signup'))).toHaveLength(1);
       expect(requests.every(r=>!r.url.includes('/admin') && !r.url.includes('/profiles'))).toBe(true);
     }
@@ -176,7 +176,7 @@ describe('Auth route contract with real SSR SDK and mocked provider transport',(
   it('expired OTP returns a safe verification recovery route',async()=>{
     vi.mocked(fetch).mockResolvedValue(Response.json({error_code:'otp_expired',msg:'Expired'},{status:403}));
     const response=await callback(new Request('https://finly.test/auth/callback?token_hash=test&type=signup&next=//evil.test'));
-    expect(response.headers.get('location')).toBe('https://finly.test/verifica-email?invalid=1');expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('location')).toBe('https://finly.test/autentificare?authError=1');expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
   it.each(['','invalid','http://localhost:3000','http://localhost:3115','https://127.0.0.1','https://192.168.0.12','https://10.0.0.1','https://[::1]'])('production rejects invalid app origin %s before sending email',async value=>{

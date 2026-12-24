@@ -10,7 +10,11 @@ import { apiError,sameOrigin,readBody,requireAccountContext } from '../../../../
 import { recoveryProof,validRecoveryProof } from '../../../../src/lib/account/recovery';
 import { accountsConfigured } from '../../../../src/lib/supabase/admin';
 function providerError(error:{status?:number;code?:string},fallback=new AccountError('VALIDATION_ERROR')) {
-  if(error.status===429 || ['over_email_send_rate_limit','over_request_rate_limit'].includes(error.code ?? ''))return new AccountError('RATE_LIMITED',429);
+  const code=error.code ?? '';
+  if(error.status===429 || ['over_email_send_rate_limit','over_request_rate_limit'].includes(code))return new AccountError('RATE_LIMITED',429);
+  if(['email_address_invalid','invalid_email'].includes(code))return new AccountError('INVALID_EMAIL',400);
+  if(['weak_password','password_too_weak'].includes(code))return new AccountError('WEAK_PASSWORD',400);
+  if(code==='signup_disabled')return new AccountError('SIGNUP_DISABLED',503);
   if(!error.status || error.status>=500)return new AccountError('SERVER_ERROR',503);
   return fallback;
 }
@@ -43,7 +47,7 @@ export async function POST(request:Request) {
       if(!availability.error && availability.data===false)throw new AccountError('USERNAME_TAKEN',409);
       stage='supabase-signup';
       const {data,error}=await client.auth.signUp({email:v.email,password:v.password,options:{emailRedirectTo:callback(), data:{username:v.username,display_name:v.displayName,age_range:v.ageRange,parental_consent:v.parentalConsent,terms:true,privacy:true,terms_version:accountConfig.termsVersion,privacy_version:accountConfig.privacyVersion}}});
-      if(error) { diagnostic(error);if(error.code==='23505')throw new AccountError('USERNAME_TAKEN',409);const failure=providerError(error);if(failure.code!=='RATE_LIMITED'){const available=await client.rpc('username_available',{candidate:v.username}).abortSignal(AbortSignal.timeout(5000));if(!available.error && available.data===false)throw new AccountError('USERNAME_TAKEN',409);}throw failure; }
+      if(error) { diagnostic(error);if(error.code==='23505')throw new AccountError('USERNAME_TAKEN',409);if(['user_already_exists','email_exists'].includes(error.code ?? ''))throw new AccountError('SIGNUP_ACCOUNT_UNAVAILABLE',409);const failure=providerError(error);if(failure.code!=='RATE_LIMITED'){const available=await client.rpc('username_available',{candidate:v.username}).abortSignal(AbortSignal.timeout(5000));if(!available.error && available.data===false)throw new AccountError('USERNAME_TAKEN',409);}throw failure; }
       stage='response';
       return NextResponse.json({state:data.session?'authenticated':'check_email_or_login'},{headers:{'Cache-Control':'no-store'}});
     }

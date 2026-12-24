@@ -47,7 +47,29 @@ export async function POST(request:Request) {
       if(!availability.error && availability.data===false)throw new AccountError('USERNAME_TAKEN',409);
       stage='supabase-signup';
       const {data,error}=await client.auth.signUp({email:v.email,password:v.password,options:{emailRedirectTo:callback(), data:{username:v.username,display_name:v.displayName,age_range:v.ageRange,parental_consent:v.parentalConsent,terms:true,privacy:true,terms_version:accountConfig.termsVersion,privacy_version:accountConfig.privacyVersion}}});
-      if(error) { diagnostic(error);if(error.code==='23505')throw new AccountError('USERNAME_TAKEN',409);if(['user_already_exists','email_exists'].includes(error.code ?? ''))throw new AccountError('SIGNUP_ACCOUNT_UNAVAILABLE',409);const failure=providerError(error);if(failure.code!=='RATE_LIMITED'){const available=await client.rpc('username_available',{candidate:v.username}).abortSignal(AbortSignal.timeout(5000));if(!available.error && available.data===false)throw new AccountError('USERNAME_TAKEN',409);}throw failure; }
+      if(error) {
+        diagnostic(error);
+        if(error.code==='23505')throw new AccountError('USERNAME_TAKEN',409);
+        if(['user_already_exists','email_exists'].includes(error.code ?? '')) {
+          // A previous attempt may already have created the account but the
+          // confirmation email was missed. Re-send it when possible and send
+          // the user to the same neutral verification screen either way.
+          stage='signup-existing-resend';
+          const {error:resendError}=await client.auth.resend({type:'signup',email:v.email,options:{emailRedirectTo:callback()}});
+          if(resendError) {
+            diagnostic(resendError);
+            const resendFailure=providerError(resendError);
+            if(resendFailure.code==='RATE_LIMITED')throw resendFailure;
+          }
+          return NextResponse.json({state:'check_email_or_login'},{headers:{'Cache-Control':'no-store'}});
+        }
+        const failure=providerError(error);
+        if(failure.code!=='RATE_LIMITED'){
+          const available=await client.rpc('username_available',{candidate:v.username}).abortSignal(AbortSignal.timeout(5000));
+          if(!available.error && available.data===false)throw new AccountError('USERNAME_TAKEN',409);
+        }
+        throw failure;
+      }
       stage='response';
       return NextResponse.json({state:data.session?'authenticated':'check_email_or_login'},{headers:{'Cache-Control':'no-store'}});
     }
